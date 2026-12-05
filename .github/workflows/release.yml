@@ -10,14 +10,14 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  meta:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Determine version
-        id: meta
+      - uses: actions/checkout@v4
+      - id: meta
         run: |
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
@@ -29,31 +29,77 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
+  build-linux:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Build Debian (.deb) package
         run: |
           chmod +x build_deb.sh
-          ./build_deb.sh "${{ steps.meta.outputs.version }}"
+          ./build_deb.sh "${{ needs.meta.outputs.version }}"
 
       - name: Build portable tarball (.tar.gz)
         run: |
           mkdir -p dist
-          tar -czf "dist/markharbor-${{ steps.meta.outputs.version }}.tar.gz" \
-            --transform "s,^,markharbor-${{ steps.meta.outputs.version }}/," \
+          tar -czf "dist/markharbor-${{ needs.meta.outputs.version }}.tar.gz" \
+            --transform "s,^,markharbor-${{ needs.meta.outputs.version }}/," \
             md_viewer.py install.sh README.md LICENSE static/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: dist/*
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build standalone Windows (.exe)
+        shell: pwsh
+        run: ./build_windows.ps1 -Version "${{ needs.meta.outputs.version }}"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/*.exe
+
+  release:
+    needs: [meta, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-dist
+          path: release-files
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-dist
+          path: release-files
 
       - name: Generate SHA256 checksums
         run: |
-          cd dist
-          sha256sum *.deb *.tar.gz > SHA256SUMS.txt
+          cd release-files
+          sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: MarkHarbor ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: MarkHarbor ${{ needs.meta.outputs.tag }}
           generate_release_notes: true
-          files: |
-            dist/*.deb
-            dist/*.tar.gz
-            dist/SHA256SUMS.txt
+          files: release-files/*

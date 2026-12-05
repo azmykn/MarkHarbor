@@ -23,20 +23,29 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "MarkHarbor"
 APP_ID = "io.github.azmykn.MarkHarbor"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 GITHUB_REPO = "azmykn/MarkHarbor"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 DEFAULT_HOST = "127.0.0.1"
 
-BASE_DIR = Path(__file__).resolve().parent
+IS_WINDOWS = sys.platform.startswith("win")
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+
+BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+REPO_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-CONFIG_DIR = Path.home() / ".config" / "markharbor"
+CONFIG_DIR = (
+    Path(os.environ.get("APPDATA", str(Path.home()))) / "MarkHarbor"
+    if IS_WINDOWS
+    else Path.home() / ".config" / "markharbor"
+)
 RECENT_FILE = CONFIG_DIR / "recent.json"
 MAX_RECENT = 20
 
@@ -98,7 +107,9 @@ def parse_version(version_str: str) -> tuple[int, ...]:
 
 def is_git_install() -> bool:
     """Return True if MarkHarbor is running from a git checkout."""
-    return (BASE_DIR / ".git").exists() and shutil.which("git") is not None
+    if IS_FROZEN:
+        return False
+    return (REPO_DIR / ".git").exists() and shutil.which("git") is not None
 
 
 def check_for_updates(timeout: float = 4.0) -> dict:
@@ -109,6 +120,8 @@ def check_for_updates(timeout: float = 4.0) -> dict:
         "has_update": False,
         "release_url": RELEASES_PAGE_URL,
         "deb_url": None,
+        "win_exe_url": None,
+        "platform": "windows" if IS_WINDOWS else "linux",
         "notes": "",
         "is_git_repo": is_git_install(),
         "offline": False,
@@ -130,10 +143,12 @@ def check_for_updates(timeout: float = 4.0) -> dict:
         result["notes"] = (data.get("body") or "")[:1500]
         result["has_update"] = parse_version(latest) > parse_version(APP_VERSION)
         for asset in data.get("assets") or []:
-            name = str(asset.get("name") or "")
+            name = str(asset.get("name") or "").lower()
+            url = asset.get("browser_download_url")
             if name.endswith(".deb"):
-                result["deb_url"] = asset.get("browser_download_url")
-                break
+                result["deb_url"] = url
+            elif name.endswith(".exe"):
+                result["win_exe_url"] = url
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             result["no_releases"] = True
@@ -149,20 +164,20 @@ def apply_git_update() -> dict:
     if not is_git_install():
         return {
             "ok": False,
-            "error": "Not a git installation. Download the latest .deb from GitHub Releases.",
+            "error": "Not a git installation. Download the latest release from GitHub.",
             "release_url": RELEASES_PAGE_URL,
         }
     try:
         pull = subprocess.run(
-            ["git", "-C", str(BASE_DIR), "pull", "--ff-only"],
+            ["git", "-C", str(REPO_DIR), "pull", "--ff-only"],
             capture_output=True,
             text=True,
             check=False,
         )
         if pull.returncode != 0:
             return {"ok": False, "error": (pull.stderr or pull.stdout).strip() or "git pull failed"}
-        install_script = BASE_DIR / "install.sh"
-        if install_script.is_file():
+        install_script = REPO_DIR / "install.sh"
+        if not IS_WINDOWS and install_script.is_file():
             subprocess.run(["bash", str(install_script)], capture_output=True, text=True, check=False)
         return {"ok": True, "output": (pull.stdout or "Updated successfully").strip()}
     except Exception as exc:
@@ -181,8 +196,9 @@ def read_text_safely(file_path: str) -> str:
         return f.read()
 
 
-# Active GTK application reference (used for clean in-app restart after update)
+# Active GUI application references (used for clean in-app restart & file dialogs)
 _ACTIVE_GTK_APP = None
+_ACTIVE_WEBVIEW_WINDOW = None
 
 
 class MDViewerHandler(BaseHTTPRequestHandler):
@@ -368,10 +384,13 @@ class MDViewerHandler(BaseHTTPRequestHandler):
             except Exception:
                 payload = {}
             target_file = payload.get("file") or ""
-            cmd = [sys.executable, str(Path(__file__).resolve())]
+            cmd = [sys.executable] if IS_FROZEN else [sys.executable, str(Path(__file__).resolve())]
             if target_file and os.path.isfile(target_file):
                 cmd.append(target_file)
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            popen_kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            if not IS_WINDOWS:
+                popen_kwargs["start_new_session"] = True
+            subprocess.Popen(cmd, **popen_kwargs)
             self._send_json({"ok": True})
             if _ACTIVE_GTK_APP is not None:
                 try:
@@ -379,6 +398,8 @@ class MDViewerHandler(BaseHTTPRequestHandler):
                     GLib.timeout_add(150, _ACTIVE_GTK_APP.quit)
                 except Exception:
                     pass
+            elif _ACTIVE_WEBVIEW_WINDOW is not None:
+                threading.Timer(0.15, _ACTIVE_WEBVIEW_WINDOW.destroy).start()
             return
 
         self._send_json({"error": "Not found"}, status=404)
@@ -391,17 +412,20 @@ def open_in_editor(file_path: str) -> str | None:
         val = (os.environ.get(env_var) or "").strip()
         if val:
             candidates.append(val.split()[0])
-    candidates.extend([
-        "cursor",
-        "code",
-        "codium",
-        "gnome-text-editor",
-        "gedit",
-        "kate",
-        "mousepad",
-        "xed",
-        "subl",
-    ])
+    if IS_WINDOWS:
+        candidates.extend(["cursor", "code", "notepad++", "notepad"])
+    else:
+        candidates.extend([
+            "cursor",
+            "code",
+            "codium",
+            "gnome-text-editor",
+            "gedit",
+            "kate",
+            "mousepad",
+            "xed",
+            "subl",
+        ])
     seen = set()
     for name in candidates:
         if name in seen or name in ("markharbor", "mdview", "md_viewer.py"):
@@ -409,18 +433,48 @@ def open_in_editor(file_path: str) -> str | None:
         seen.add(name)
         exe = shutil.which(name)
         if exe:
-            subprocess.Popen(
-                [exe, file_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+            popen_kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            if not IS_WINDOWS:
+                popen_kwargs["start_new_session"] = True
+            subprocess.Popen([exe, file_path], **popen_kwargs)
             return os.path.basename(exe)
     return None
 
 
 def open_native_file_dialog(start_dir: str = "") -> str | None:
-    """Open a native file chooser dialog via zenity (GNOME) or kdialog (KDE)."""
+    """Open a native file chooser dialog (WebView2/Tkinter on Windows, zenity/kdialog on Linux)."""
+    if IS_WINDOWS:
+        if _ACTIVE_WEBVIEW_WINDOW is not None:
+            try:
+                import webview
+                directory = start_dir if (start_dir and os.path.isdir(start_dir)) else str(Path.home())
+                picked = _ACTIVE_WEBVIEW_WINDOW.create_file_dialog(
+                    webview.OPEN_DIALOG,
+                    directory=directory,
+                    allow_multiple=False,
+                    file_types=("Markdown files (*.md;*.markdown;*.mkd;*.txt)", "All files (*.*)"),
+                )
+                if picked and len(picked) > 0:
+                    return str(picked[0])
+                return None
+            except Exception:
+                pass
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            picked = filedialog.askopenfilename(
+                title="Open Markdown File — MarkHarbor",
+                initialdir=start_dir if (start_dir and os.path.isdir(start_dir)) else str(Path.home()),
+                filetypes=[("Markdown files", "*.md *.markdown *.mkd *.txt"), ("All files", "*.*")],
+            )
+            root.destroy()
+            return picked or None
+        except Exception:
+            return None
+
     zenity = shutil.which("zenity")
     if zenity:
         cmd = [
@@ -469,13 +523,47 @@ def start_embedded_server(host: str = DEFAULT_HOST, port: int = 0) -> tuple[Thre
 
 def open_external_url(url: str) -> None:
     """Open external http/https/mailto links in the system default handler."""
+    if IS_WINDOWS:
+        try:
+            os.startfile(url)
+            return
+        except Exception:
+            webbrowser.open(url)
+            return
     xdg = shutil.which("xdg-open")
     if xdg:
         subprocess.Popen([xdg, url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
+def run_windows_window(url: str) -> int:
+    """Run MarkHarbor inside a standalone native Windows Edge WebView2 window."""
+    global _ACTIVE_WEBVIEW_WINDOW
+    import webview
+
+    storage_dir = CONFIG_DIR / "webview2"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    window = webview.create_window(
+        APP_NAME,
+        url,
+        width=1180,
+        height=820,
+        min_size=(640, 480),
+        text_select=True,
+    )
+    _ACTIVE_WEBVIEW_WINDOW = window
+    webview.start(
+        gui="edgechromium",
+        private_mode=False,
+        storage_path=str(storage_dir),
+        debug=bool(os.environ.get("MARKHARBOR_DEBUG")),
+    )
+    return 0
+
+
 def run_native_window(url: str) -> int:
-    """Run MarkHarbor inside a standalone native GTK3 + WebKit2GTK window."""
+    """Run MarkHarbor inside a standalone native window (WebView2 on Windows, GTK3+WebKit2GTK on Linux)."""
+    if IS_WINDOWS:
+        return run_windows_window(url)
     import gi
 
     gi.require_version("Gtk", "3.0")

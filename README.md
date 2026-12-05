@@ -8,7 +8,7 @@
 
 عارض ملفات Markdown بسيط وسريع يعمل بدون إنترنت مع حفظ تلقائي لاتجاه الكتابة (عربي RTL / إنجليزي LTR).
 
-A standalone, 100% offline native Linux Markdown viewer (GTK3 + WebKit2GTK) with automatic BiDi (RTL / LTR) direction preservation — no Chrome, no Electron, no browser dependency.
+A standalone, 100% offline native Markdown viewer for **Linux (GTK3 + WebKit2GTK)** and **Windows (Edge WebView2)** with automatic BiDi (RTL / LTR) direction preservation — no Chrome, no Electron, no browser dependency.
 
 ## Features
 
@@ -23,7 +23,13 @@ A standalone, 100% offline native Linux Markdown viewer (GTK3 + WebKit2GTK) with
 
 ## Install
 
-### Option 1 — Debian / Ubuntu `.deb` Package (Recommended)
+### Windows (Standalone `.exe`)
+
+1. Download `MarkHarbor-<version>-win64.exe` from [GitHub Releases](https://github.com/azmykn/MarkHarbor/releases/latest).
+2. Double-click to run — no Python or installation required (uses Windows' built-in Edge WebView2).
+3. Right-click any `.md` file → **Open with → Choose another app → MarkHarbor.exe** (and check *"Always use this app"*).
+
+### Linux — Debian / Ubuntu `.deb` Package (Recommended)
 
 Download the latest `.deb` from [GitHub Releases](https://github.com/azmykn/MarkHarbor/releases/latest) and install:
 

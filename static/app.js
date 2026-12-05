@@ -354,14 +354,20 @@
   }
 
   function resolveRelativePath(baseDir, rel) {
-    if (rel.startsWith("/")) return rel;
-    const parts = baseDir.replace(/\/+$/, "").split("/");
-    for (const seg of rel.split("/")) {
+    if (rel.startsWith("/") || /^[A-Za-z]:[\\/]/.test(rel)) return rel;
+    const isWin = /^[A-Za-z]:\\/.test(baseDir);
+    const sep = isWin ? "\\" : "/";
+    const normalizedBase = baseDir.replace(/[\\/]+$/, "");
+    const parts = normalizedBase.split(/[\\/]/);
+    for (const seg of rel.split(/[\\/]/)) {
       if (!seg || seg === ".") continue;
-      if (seg === "..") parts.pop();
-      else parts.push(seg);
+      if (seg === "..") {
+        if (parts.length > 1) parts.pop();
+      } else {
+        parts.push(seg);
+      }
     }
-    return parts.join("/") || "/";
+    return parts.join(sep) || sep;
   }
 
   /* ==================== TOC & Active Section Highlight ==================== */
@@ -930,6 +936,9 @@
       if (info.is_git_repo) {
         els.btnModalInstall.textContent = `Update to v${info.latest}`;
         els.btnModalInstall.hidden = false;
+      } else if (info.platform === "windows" && info.win_exe_url) {
+        els.btnModalInstall.textContent = `Download v${info.latest} (.exe)`;
+        els.btnModalInstall.hidden = false;
       } else if (info.deb_url) {
         els.btnModalInstall.textContent = `Download v${info.latest} (.deb)`;
         els.btnModalInstall.hidden = false;
@@ -1001,7 +1010,11 @@
   els.btnModalInstall.addEventListener("click", async () => {
     if (!updateInfo) return;
     if (!updateInfo.is_git_repo) {
-      window.open(updateInfo.deb_url || updateInfo.release_url, "_blank", "noopener");
+      const dl =
+        updateInfo.platform === "windows"
+          ? updateInfo.win_exe_url || updateInfo.release_url
+          : updateInfo.deb_url || updateInfo.release_url;
+      window.open(dl, "_blank", "noopener");
       return;
     }
     els.btnModalInstall.disabled = true;
