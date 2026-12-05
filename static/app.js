@@ -41,6 +41,7 @@
     toast: document.getElementById("toast"),
     fallbackInput: document.getElementById("fallback-file-input"),
     btnEdit: document.getElementById("btn-edit"),
+    btnUpdate: document.getElementById("btn-update"),
     findBar: document.getElementById("find-bar"),
     findInput: document.getElementById("find-input"),
     findCount: document.getElementById("find-count"),
@@ -876,6 +877,76 @@
     }
   });
 
+  /* ==================== Background Update Check ==================== */
+
+  let updateInfo = null;
+  const UPDATE_CACHE_KEY = "mdv_update_cache_v1";
+  const UPDATE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+  function renderUpdateBadge(info) {
+    updateInfo = info;
+    if (info && info.has_update && info.latest) {
+      els.btnUpdate.textContent = `↑ v${info.latest}`;
+      els.btnUpdate.title = `Update available: v${info.current} → v${info.latest}`;
+      els.btnUpdate.hidden = false;
+    } else {
+      els.btnUpdate.hidden = true;
+    }
+  }
+
+  async function checkUpdateQuietly() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || "null");
+      if (cached && Date.now() - cached.ts < UPDATE_TTL_MS && cached.info) {
+        renderUpdateBadge(cached.info);
+        return;
+      }
+    } catch {
+      // ignore cache parse errors
+    }
+    try {
+      const resp = await fetch("/api/check-update");
+      if (!resp.ok) return;
+      const info = await resp.json();
+      if (!info.offline) {
+        localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ ts: Date.now(), info }));
+        renderUpdateBadge(info);
+      }
+    } catch {
+      // stay silent when offline
+    }
+  }
+
+  els.btnUpdate.addEventListener("click", async () => {
+    if (!updateInfo) return;
+    if (updateInfo.is_git_repo) {
+      if (!window.confirm(`Update MarkHarbor from v${updateInfo.current} to v${updateInfo.latest} now?`)) {
+        return;
+      }
+      els.btnUpdate.disabled = true;
+      els.btnUpdate.textContent = "Updating...";
+      try {
+        const resp = await fetch("/api/apply-update", { method: "POST" });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          localStorage.removeItem(UPDATE_CACHE_KEY);
+          els.btnUpdate.hidden = true;
+          showToast(`Updated to v${updateInfo.latest}! Restart MarkHarbor.`);
+        } else {
+          showToast(data.error || "Update failed");
+          renderUpdateBadge(updateInfo);
+        }
+      } catch {
+        showToast("Update failed");
+        renderUpdateBadge(updateInfo);
+      } finally {
+        els.btnUpdate.disabled = false;
+      }
+    } else {
+      window.open(updateInfo.release_url || "https://github.com/azmykn/MarkHarbor/releases/latest", "_blank", "noopener");
+    }
+  });
+
   // Initialize UI
   applyTheme(state.theme);
   applyFontSize(state.fontSize);
@@ -884,6 +955,7 @@
     els.layout.classList.add("sidebar-hidden");
   }
   loadRecent();
+  setTimeout(checkUpdateQuietly, 1500);
 
   // Open initial file from query string
   const params = new URLSearchParams(window.location.search);

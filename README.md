@@ -23,6 +23,16 @@ A standalone, 100% offline native Linux Markdown viewer (GTK3 + WebKit2GTK) with
 
 ## Install
 
+### Option 1 — Debian / Ubuntu `.deb` Package (Recommended)
+
+Download the latest `.deb` from [GitHub Releases](https://github.com/azmykn/MarkHarbor/releases/latest) and install:
+
+```bash
+sudo apt install ./markharbor_*.deb
+```
+
+### Option 2 — From Source
+
 ```bash
 git clone https://github.com/azmykn/MarkHarbor.git
 cd MarkHarbor
@@ -30,8 +40,30 @@ bash install.sh
 ```
 
 This installs:
-- CLI commands: `markharbor` and `mdview` in `~/.local/bin/`
+- CLI commands: `markharbor` and `mdview`
 - Desktop launcher (`MarkHarbor`) and sets it as the default handler for `.md` files.
+
+## Updates & Releases
+
+MarkHarbor checks GitHub Releases quietly in the background (when online) and shows an `↑ vX.Y.Z` badge in the toolbar whenever a new release is available.
+
+From the terminal:
+
+```bash
+markharbor --version
+markharbor --check-update
+markharbor --update
+```
+
+To publish a new release (for maintainers):
+
+```bash
+# Update APP_VERSION in md_viewer.py, commit, then tag & push:
+git tag v1.3.0
+git push origin v1.3.0
+```
+
+GitHub Actions automatically builds `markharbor_<version>_all.deb`, `markharbor-<version>.tar.gz`, and `SHA256SUMS.txt` and publishes the GitHub Release.
 
 ## Usage
 

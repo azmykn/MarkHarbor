@@ -21,12 +21,16 @@ import subprocess
 import sys
 import threading
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "MarkHarbor"
 APP_ID = "io.github.azmykn.MarkHarbor"
 APP_VERSION = "1.2.0"
+GITHUB_REPO = "azmykn/MarkHarbor"
+RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 DEFAULT_HOST = "127.0.0.1"
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -79,6 +83,86 @@ def get_sibling_md_files(dir_path: str) -> list[dict]:
     return siblings
 
 
+def parse_version(version_str: str) -> tuple[int, ...]:
+    """Parse a semantic version string like 'v1.2.0' into a comparable int tuple."""
+    cleaned = (version_str or "").strip().lstrip("vV").split("-", 1)[0]
+    parts = []
+    for seg in cleaned.split("."):
+        try:
+            parts.append(int(seg))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts) or (0,)
+
+
+def is_git_install() -> bool:
+    """Return True if MarkHarbor is running from a git checkout."""
+    return (BASE_DIR / ".git").exists() and shutil.which("git") is not None
+
+
+def check_for_updates(timeout: float = 4.0) -> dict:
+    """Check GitHub Releases for a newer version (fails gracefully when offline)."""
+    result = {
+        "current": APP_VERSION,
+        "latest": APP_VERSION,
+        "has_update": False,
+        "release_url": RELEASES_PAGE_URL,
+        "deb_url": None,
+        "notes": "",
+        "is_git_repo": is_git_install(),
+        "offline": False,
+    }
+    req = urllib.request.Request(
+        RELEASES_API_URL,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"MarkHarbor/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        tag = str(data.get("tag_name") or "").strip()
+        latest = tag.lstrip("vV") or APP_VERSION
+        result["latest"] = latest
+        result["release_url"] = data.get("html_url") or RELEASES_PAGE_URL
+        result["notes"] = (data.get("body") or "")[:1500]
+        result["has_update"] = parse_version(latest) > parse_version(APP_VERSION)
+        for asset in data.get("assets") or []:
+            name = str(asset.get("name") or "")
+            if name.endswith(".deb"):
+                result["deb_url"] = asset.get("browser_download_url")
+                break
+    except Exception:
+        result["offline"] = True
+    return result
+
+
+def apply_git_update() -> dict:
+    """Update a git-based installation using fast-forward pull + install.sh."""
+    if not is_git_install():
+        return {
+            "ok": False,
+            "error": "Not a git installation. Download the latest .deb from GitHub Releases.",
+            "release_url": RELEASES_PAGE_URL,
+        }
+    try:
+        pull = subprocess.run(
+            ["git", "-C", str(BASE_DIR), "pull", "--ff-only"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if pull.returncode != 0:
+            return {"ok": False, "error": (pull.stderr or pull.stdout).strip() or "git pull failed"}
+        install_script = BASE_DIR / "install.sh"
+        if install_script.is_file():
+            subprocess.run(["bash", str(install_script)], capture_output=True, text=True, check=False)
+        return {"ok": True, "output": (pull.stdout or "Updated successfully").strip()}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def read_text_safely(file_path: str) -> str:
     """Read a text file with UTF-8 fallback to Windows-1256 (Arabic) / latin-1."""
     for encoding in ("utf-8-sig", "utf-8", "cp1256", "latin-1"):
@@ -122,6 +206,10 @@ class MDViewerHandler(BaseHTTPRequestHandler):
 
         if path == "/api/ping":
             self._send_json({"app": "markharbor", "version": APP_VERSION})
+            return
+
+        if path == "/api/check-update":
+            self._send_json(check_for_updates())
             return
 
         if path == "/api/recent":
@@ -255,6 +343,11 @@ class MDViewerHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "editor": editor})
             else:
                 self._send_json({"error": "No editor found on system"}, status=500)
+            return
+
+        if parsed.path == "/api/apply-update":
+            res = apply_git_update()
+            self._send_json(res, status=200 if res.get("ok") else 400)
             return
 
         self._send_json({"error": "Not found"}, status=404)
@@ -453,7 +546,45 @@ def main() -> int:
     parser.add_argument("file", nargs="?", help="Path to a Markdown file to open.")
     parser.add_argument("--port", type=int, default=0, help="Local server port (default: auto ephemeral port).")
     parser.add_argument("--serve-only", action="store_true", help="Run HTTP server only without opening a native window.")
+    parser.add_argument("--version", action="store_true", help="Print MarkHarbor version and exit.")
+    parser.add_argument("--check-update", action="store_true", help="Check GitHub Releases for a newer version.")
+    parser.add_argument("--update", action="store_true", help="Update MarkHarbor if a newer release is available.")
     args = parser.parse_args()
+
+    if args.version:
+        print(f"MarkHarbor v{APP_VERSION}")
+        return 0
+
+    if args.check_update:
+        info = check_for_updates()
+        if info["offline"]:
+            print(f"MarkHarbor v{info['current']} (could not reach GitHub Releases)")
+            return 1
+        if info["has_update"]:
+            print(f"Update available: v{info['current']} -> v{info['latest']}")
+            print(f"Release: {info['release_url']}")
+            if info["deb_url"]:
+                print(f"Package: {info['deb_url']}")
+            return 0
+        print(f"MarkHarbor v{info['current']} is up to date.")
+        return 0
+
+    if args.update:
+        info = check_for_updates()
+        if not info["offline"] and not info["has_update"]:
+            print(f"MarkHarbor v{info['current']} is already up to date.")
+            return 0
+        if info["is_git_repo"]:
+            res = apply_git_update()
+            if res["ok"]:
+                print(res["output"])
+                return 0
+            print(f"Update failed: {res['error']}", file=sys.stderr)
+            return 1
+        print(f"Download the latest release from: {info['release_url']}")
+        if info["deb_url"]:
+            print(f"Debian package: {info['deb_url']}")
+        return 0
 
     file_param = ""
     if args.file:
