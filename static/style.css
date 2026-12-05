@@ -152,6 +152,33 @@ html, body {
   font-size: 14px;
 }
 
+.secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  white-space: nowrap;
+}
+
+.secondary-btn:hover {
+  background: var(--bg-elevated);
+}
+
+.secondary-btn:disabled,
+.primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .update-pill {
   display: inline-flex;
   align-items: center;
@@ -763,6 +790,110 @@ mark.mdv-find-hit.current {
   margin: 0.5em 0;
 }
 
+/* Update Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 150;
+  padding: 16px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 460px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.modal-ver {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.modal-body {
+  padding: 16px;
+}
+
+.update-status {
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.update-status.ok {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.update-status.available {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.update-notes {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  max-height: 180px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
 /* Drag & Drop Overlay */
 .drop-overlay {
   position: fixed;
@@ -812,7 +943,7 @@ mark.mdv-find-hit.current {
 
 /* Print / PDF */
 @media print {
-  .toolbar, .sidebar, .drop-overlay, .toast, .copy-btn, .find-bar {
+  .toolbar, .sidebar, .drop-overlay, .toast, .copy-btn, .find-bar, .modal-backdrop {
     display: none !important;
   }
   html, body, .layout, .main-scroll {

@@ -175,6 +175,10 @@ def read_text_safely(file_path: str) -> str:
         return f.read()
 
 
+# Active GTK application reference (used for clean in-app restart after update)
+_ACTIVE_GTK_APP = None
+
+
 class MDViewerHandler(BaseHTTPRequestHandler):
     """Embedded HTTP request handler for MarkHarbor UI and local file APIs."""
 
@@ -348,6 +352,27 @@ class MDViewerHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/apply-update":
             res = apply_git_update()
             self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
+        if parsed.path == "/api/restart":
+            content_len = int(self.headers.get("Content-Length", "0") or "0")
+            body = self.rfile.read(content_len) if content_len > 0 else b"{}"
+            try:
+                payload = json.loads(body.decode("utf-8")) if body else {}
+            except Exception:
+                payload = {}
+            target_file = payload.get("file") or ""
+            cmd = [sys.executable, str(Path(__file__).resolve())]
+            if target_file and os.path.isfile(target_file):
+                cmd.append(target_file)
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self._send_json({"ok": True})
+            if _ACTIVE_GTK_APP is not None:
+                try:
+                    from gi.repository import GLib
+                    GLib.timeout_add(150, _ACTIVE_GTK_APP.quit)
+                except Exception:
+                    pass
             return
 
         self._send_json({"error": "Not found"}, status=404)
@@ -537,7 +562,9 @@ def run_native_window(url: str) -> int:
             win.show_all()
             self.window = win
 
+    global _ACTIVE_GTK_APP
     app = MarkHarborApp(url)
+    _ACTIVE_GTK_APP = app
     return app.run(None)
 
 

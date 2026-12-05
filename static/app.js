@@ -42,6 +42,15 @@
     fallbackInput: document.getElementById("fallback-file-input"),
     btnEdit: document.getElementById("btn-edit"),
     btnUpdate: document.getElementById("btn-update"),
+    btnCheckUpdate: document.getElementById("btn-check-update"),
+    updateModal: document.getElementById("update-modal"),
+    updateVerLine: document.getElementById("update-ver-line"),
+    updateStatus: document.getElementById("update-status"),
+    updateNotes: document.getElementById("update-notes"),
+    btnModalCheck: document.getElementById("btn-modal-check"),
+    btnModalReleases: document.getElementById("btn-modal-releases"),
+    btnModalInstall: document.getElementById("btn-modal-install"),
+    btnModalRestart: document.getElementById("btn-modal-restart"),
     findBar: document.getElementById("find-bar"),
     findInput: document.getElementById("find-input"),
     findCount: document.getElementById("find-count"),
@@ -871,13 +880,18 @@
     } else if (mod && e.key === "0") {
       e.preventDefault();
       applyFontSize(16);
-    } else if (e.key === "Escape" && !els.findBar.hidden) {
-      e.preventDefault();
-      closeFindBar();
+    } else if (e.key === "Escape") {
+      if (!els.updateModal.hidden) {
+        e.preventDefault();
+        els.updateModal.hidden = true;
+      } else if (!els.findBar.hidden) {
+        e.preventDefault();
+        closeFindBar();
+      }
     }
   });
 
-  /* ==================== Background Update Check ==================== */
+  /* ==================== In-App Updates Modal & Checker ==================== */
 
   let updateInfo = null;
   const UPDATE_CACHE_KEY = "mdv_update_cache_v1";
@@ -894,56 +908,141 @@
     }
   }
 
-  async function checkUpdateQuietly() {
-    try {
-      const cached = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || "null");
-      if (cached && Date.now() - cached.ts < UPDATE_TTL_MS && cached.info) {
-        renderUpdateBadge(cached.info);
-        return;
-      }
-    } catch {
-      // ignore cache parse errors
+  function renderUpdateModal(info) {
+    if (!info) return;
+    els.updateVerLine.textContent = `Current version: v${info.current}`;
+    els.updateStatus.className = "update-status";
+    els.btnModalInstall.hidden = true;
+    els.btnModalRestart.hidden = true;
+    els.updateNotes.hidden = true;
+
+    if (info.offline) {
+      els.updateStatus.textContent = "Could not reach GitHub Releases (offline or no releases published yet).";
+      return;
     }
-    try {
-      const resp = await fetch("/api/check-update");
-      if (!resp.ok) return;
-      const info = await resp.json();
-      if (!info.offline) {
-        localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ ts: Date.now(), info }));
-        renderUpdateBadge(info);
+    if (info.has_update) {
+      els.updateStatus.classList.add("available");
+      els.updateStatus.textContent = `New version available: v${info.current} → v${info.latest}`;
+      if (info.notes) {
+        els.updateNotes.textContent = info.notes;
+        els.updateNotes.hidden = false;
       }
-    } catch {
-      // stay silent when offline
+      if (info.is_git_repo) {
+        els.btnModalInstall.textContent = `Update to v${info.latest}`;
+        els.btnModalInstall.hidden = false;
+      } else if (info.deb_url) {
+        els.btnModalInstall.textContent = `Download v${info.latest} (.deb)`;
+        els.btnModalInstall.hidden = false;
+      }
+    } else {
+      els.updateStatus.classList.add("ok");
+      els.updateStatus.textContent = `You are on the latest version (v${info.current}) ✓`;
     }
   }
 
-  els.btnUpdate.addEventListener("click", async () => {
-    if (!updateInfo) return;
-    if (updateInfo.is_git_repo) {
-      if (!window.confirm(`Update MarkHarbor from v${updateInfo.current} to v${updateInfo.latest} now?`)) {
-        return;
-      }
-      els.btnUpdate.disabled = true;
-      els.btnUpdate.textContent = "Updating...";
+  async function fetchUpdateInfo(force = false) {
+    if (!force) {
       try {
-        const resp = await fetch("/api/apply-update", { method: "POST" });
-        const data = await resp.json();
-        if (resp.ok && data.ok) {
-          localStorage.removeItem(UPDATE_CACHE_KEY);
-          els.btnUpdate.hidden = true;
-          showToast(`Updated to v${updateInfo.latest}! Restart MarkHarbor.`);
-        } else {
-          showToast(data.error || "Update failed");
-          renderUpdateBadge(updateInfo);
+        const cached = JSON.parse(localStorage.getItem(UPDATE_CACHE_KEY) || "null");
+        if (cached && Date.now() - cached.ts < UPDATE_TTL_MS && cached.info) {
+          renderUpdateBadge(cached.info);
+          return cached.info;
         }
       } catch {
-        showToast("Update failed");
-        renderUpdateBadge(updateInfo);
-      } finally {
-        els.btnUpdate.disabled = false;
+        // ignore cache parse errors
       }
+    }
+    try {
+      const resp = await fetch("/api/check-update");
+      if (!resp.ok) return null;
+      const info = await resp.json();
+      if (!info.offline) {
+        localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ ts: Date.now(), info }));
+      }
+      renderUpdateBadge(info);
+      return info;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openUpdateModal(forceCheck = true) {
+    els.updateModal.hidden = false;
+    els.updateStatus.className = "update-status";
+    els.updateStatus.textContent = "Checking GitHub Releases...";
+    els.updateNotes.hidden = true;
+    els.btnModalInstall.hidden = true;
+    els.btnModalRestart.hidden = true;
+    els.btnModalCheck.disabled = true;
+
+    const info = await fetchUpdateInfo(forceCheck);
+    els.btnModalCheck.disabled = false;
+    if (info) {
+      renderUpdateModal(info);
     } else {
-      window.open(updateInfo.release_url || "https://github.com/azmykn/MarkHarbor/releases/latest", "_blank", "noopener");
+      els.updateStatus.textContent = "Could not check for updates right now.";
+    }
+  }
+
+  els.btnCheckUpdate.addEventListener("click", () => openUpdateModal(true));
+  els.btnUpdate.addEventListener("click", () => openUpdateModal(false));
+  document.getElementById("btn-modal-close").addEventListener("click", () => {
+    els.updateModal.hidden = true;
+  });
+  els.updateModal.addEventListener("click", (e) => {
+    if (e.target === els.updateModal) els.updateModal.hidden = true;
+  });
+  els.btnModalCheck.addEventListener("click", () => openUpdateModal(true));
+  els.btnModalReleases.addEventListener("click", () => {
+    const url = (updateInfo && updateInfo.release_url) || "https://github.com/azmykn/MarkHarbor/releases";
+    window.open(url, "_blank", "noopener");
+  });
+
+  els.btnModalInstall.addEventListener("click", async () => {
+    if (!updateInfo) return;
+    if (!updateInfo.is_git_repo) {
+      window.open(updateInfo.deb_url || updateInfo.release_url, "_blank", "noopener");
+      return;
+    }
+    els.btnModalInstall.disabled = true;
+    els.btnModalCheck.disabled = true;
+    els.btnModalInstall.textContent = "Updating...";
+    els.updateStatus.className = "update-status";
+    els.updateStatus.textContent = "Pulling latest release and reinstalling...";
+    try {
+      const resp = await fetch("/api/apply-update", { method: "POST" });
+      const data = await resp.json();
+      if (resp.ok && data.ok) {
+        localStorage.removeItem(UPDATE_CACHE_KEY);
+        els.btnUpdate.hidden = true;
+        els.btnModalInstall.hidden = true;
+        els.btnModalRestart.hidden = false;
+        els.updateStatus.className = "update-status ok";
+        els.updateStatus.textContent = `Updated to v${updateInfo.latest} successfully! Click "Restart MarkHarbor" to apply.`;
+      } else {
+        els.updateStatus.textContent = data.error || "Update failed.";
+        els.btnModalInstall.textContent = `Update to v${updateInfo.latest}`;
+      }
+    } catch {
+      els.updateStatus.textContent = "Update failed.";
+      els.btnModalInstall.textContent = `Update to v${updateInfo.latest}`;
+    } finally {
+      els.btnModalInstall.disabled = false;
+      els.btnModalCheck.disabled = false;
+    }
+  });
+
+  els.btnModalRestart.addEventListener("click", async () => {
+    els.btnModalRestart.disabled = true;
+    els.btnModalRestart.textContent = "Restarting...";
+    try {
+      await fetch("/api/restart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ file: state.filePath || "" }),
+      });
+    } catch {
+      window.location.reload();
     }
   });
 
@@ -955,7 +1054,7 @@
     els.layout.classList.add("sidebar-hidden");
   }
   loadRecent();
-  setTimeout(checkUpdateQuietly, 1500);
+  setTimeout(() => fetchUpdateInfo(false), 1500);
 
   // Open initial file from query string
   const params = new URLSearchParams(window.location.search);

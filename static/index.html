@@ -72,6 +72,12 @@
           <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
         </svg>
       </button>
+
+      <button id="btn-check-update" class="icon-btn" title="Updates & Version">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -124,6 +130,31 @@
     <button id="btn-find-prev" class="icon-btn small" title="Previous match (Shift+Enter)">▲</button>
     <button id="btn-find-next" class="icon-btn small" title="Next match (Enter)">▼</button>
     <button id="btn-find-close" class="icon-btn small" title="Close (Esc)">✕</button>
+  </div>
+
+  <div class="modal-backdrop" id="update-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <img src="/static/icon.png" alt="MarkHarbor" class="modal-icon" />
+          <div>
+            <h3 id="update-modal-title">MarkHarbor Updates</h3>
+            <div class="modal-ver" id="update-ver-line">Current version: —</div>
+          </div>
+        </div>
+        <button id="btn-modal-close" class="icon-btn small" title="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="update-status" id="update-status">Click "Check for Updates" to check GitHub Releases.</div>
+        <pre class="update-notes" id="update-notes" hidden></pre>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-modal-check" class="secondary-btn">Check Now</button>
+        <button id="btn-modal-releases" class="secondary-btn">GitHub Releases</button>
+        <button id="btn-modal-install" class="primary-btn" hidden>Update Now</button>
+        <button id="btn-modal-restart" class="primary-btn" hidden>Restart MarkHarbor</button>
+      </div>
+    </div>
   </div>
 
   <div class="drop-overlay" id="drop-overlay" hidden>
