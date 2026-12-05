@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -133,6 +134,11 @@ def check_for_updates(timeout: float = 4.0) -> dict:
             if name.endswith(".deb"):
                 result["deb_url"] = asset.get("browser_download_url")
                 break
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            result["no_releases"] = True
+        else:
+            result["offline"] = True
     except Exception:
         result["offline"] = True
     return result
@@ -584,6 +590,9 @@ def main() -> int:
 
     if args.check_update:
         info = check_for_updates()
+        if info.get("no_releases"):
+            print(f"MarkHarbor v{info['current']} (no GitHub Releases published yet)")
+            return 0
         if info["offline"]:
             print(f"MarkHarbor v{info['current']} (could not reach GitHub Releases)")
             return 1
